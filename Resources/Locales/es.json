@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ Navegar   •   Enter Abrir / Enfocar   •   Shift+Enter Nueva ventana   •   Ctrl+Shift+Enter Ejecutar como admin",
   "omni.runAsAdminTooltip": "Siempre se ejecuta como administrador",
   "omni.running": "En ejecución",
-  "omni.runningOpen": "{0} abiertas"
+  "omni.runningOpen": "{0} abiertas",
+  "peek.tabsCount": "{0} pestañas",
+  "settings.windowTabs.title": "Mostrar pestañas abiertas en Vista rápida",
+  "settings.windowTabs.desc": "Expande las pestañas abiertas de apps con pestañas en la vista rápida (global o por app)",
+  "peek.adminCloseBlocked": "Ventana de Administrador: activa \"Iniciar como Administrador\" en Configuración o ciérrala directamente",
+  "settings.runAsAdmin.title": "Iniciar en modo Administrador",
+  "settings.runAsAdmin.desc": "Ejecuta Bins con privilegios elevados para gestionar y cerrar ventanas de Administrador (muestra UAC)",
+  "settings.runAsAdmin.restartTitle": "¿Reiniciar como Administrador?",
+  "settings.runAsAdmin.restartBody": "Bins necesita reiniciarse con privilegios de Administrador para aplicarlo ahora mismo.",
+  "settings.runAsAdmin.restartNow": "Reiniciar como Admin",
+  "peek.openSettings": "Abrir Configuración",
+  "peek.windowsCount": "{0} ventanas",
+  "settings.groupWindows.title": "Agrupar ventanas de la misma app en Vista rápida",
+  "settings.groupWindows.desc": "Combina varias ventanas de una misma app (Terminal, Outlook, Edge) en una fila desplegable"
 }

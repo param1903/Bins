@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ 移動   •   Enter 開く / フォーカス   •   Shift+Enter 新しいウィンドウ   •   Ctrl+Shift+Enter 管理者として実行",
   "omni.runAsAdminTooltip": "常に管理者として実行",
   "omni.running": "実行中",
-  "omni.runningOpen": "{0} 件起動中"
+  "omni.runningOpen": "{0} 件起動中",
+  "peek.tabsCount": "{0} タブ",
+  "settings.windowTabs.title": "プレビューに開いているタブを表示",
+  "settings.windowTabs.desc": "タブ対応アプリの開いているタブをホバープレビュー内で展開します（全体またはアプリ別）",
+  "peek.adminCloseBlocked": "管理者ウィンドウです — 設定で「管理者モードで起動」を有効にするか直接閉じてください",
+  "settings.runAsAdmin.title": "管理者モードで起動",
+  "settings.runAsAdmin.desc": "管理者権限ウィンドウを操作・終了できるように Bins を昇格して起動します（UAC が表示されます）",
+  "settings.runAsAdmin.restartTitle": "管理者として再起動しますか？",
+  "settings.runAsAdmin.restartBody": "今すぐ有効にするには、Bins を管理者権限で再起動する必要があります。",
+  "settings.runAsAdmin.restartNow": "管理者として再起動",
+  "peek.openSettings": "設定を開く",
+  "peek.windowsCount": "{0} ウィンドウ",
+  "settings.groupWindows.title": "プレビューで同じアプリのウィンドウをグループ化",
+  "settings.groupWindows.desc": "同じアプリの複数ウィンドウ（Terminal、Outlook、Edge など）を1行にまとめて展開表示します"
 }

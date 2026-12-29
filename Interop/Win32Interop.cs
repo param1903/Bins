@@ -2849,12 +2849,55 @@ namespace WinBins.Interop
             ShowWindow(hwnd, SW_MINIMIZE);
         }
 
-        public static void CloseWindowGracefully(IntPtr hwnd)
+        public static bool CloseWindowGracefully(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
-                return;
+                return false;
 
-            PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            return PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        public static bool IsCurrentProcessElevated()
+        {
+            try
+            {
+                using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
+                {
+                    if (identity == null)
+                        return false;
+                    var principal = new System.Security.Principal.WindowsPrincipal(identity);
+                    return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool TryRelaunchAsAdministrator(string arguments = null)
+        {
+            try
+            {
+                string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+                if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+                    return false;
+
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exePath,
+                    Arguments = arguments ?? string.Empty,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WorkingDirectory = Path.GetDirectoryName(exePath) ?? Environment.CurrentDirectory
+                };
+                System.Diagnostics.Process.Start(psi);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public const byte VK_VOLUME_MUTE = 0xAD;
@@ -2892,7 +2935,7 @@ namespace WinBins.Interop
         }
 
         [DllImport("user32.dll")]
-        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+        public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
 
         public static System.Windows.Media.Imaging.BitmapSource TryCaptureWindowThumbnailBitmapSource(
             IntPtr hwnd,

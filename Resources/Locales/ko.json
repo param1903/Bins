@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ 이동   •   Enter 열기 / 포커스   •   Shift+Enter 새 창   •   Ctrl+Shift+Enter 관리자 권한으로 실행",
   "omni.runAsAdminTooltip": "항상 관리자 권한으로 실행",
   "omni.running": "실행 중",
-  "omni.runningOpen": "{0}개 열림"
+  "omni.runningOpen": "{0}개 열림",
+  "peek.tabsCount": "탭 {0}개",
+  "settings.windowTabs.title": "미리 보기에 열린 탭 표시",
+  "settings.windowTabs.desc": "탭이 있는 앱의 열린 탭을 호버 미리 보기에서 바로 펼쳐 봅니다 (전체 또는 앱별 설정)",
+  "peek.adminCloseBlocked": "관리자 창입니다 — 설정에서 \"관리자 모드로 시작\"을 켜거나 직접 닫아 주세요",
+  "settings.runAsAdmin.title": "관리자 모드로 시작",
+  "settings.runAsAdmin.desc": "관리자 권한 창을 제어하고 닫을 수 있도록 Bins를 관리자 권한으로 실행합니다 (UAC 표시)",
+  "settings.runAsAdmin.restartTitle": "관리자 권한으로 다시 시작할까요?",
+  "settings.runAsAdmin.restartBody": "지금 바로 적용하려면 Bins를 관리자 권한으로 다시 시작해야 합니다.",
+  "settings.runAsAdmin.restartNow": "관리자로 다시 시작",
+  "peek.openSettings": "설정 열기",
+  "peek.windowsCount": "창 {0}개",
+  "settings.groupWindows.title": "미리 보기에서 같은 앱 창 그룹화",
+  "settings.groupWindows.desc": "같은 앱의 여러 창(Terminal, Outlook, Edge 등)을 한 줄로 묶어 펼쳐 봅니다"
 }

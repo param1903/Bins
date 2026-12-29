@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ नेविगेट   •   Enter खोलें / फ़ोकस   •   Shift+Enter नई विंडो   •   Ctrl+Shift+Enter एडमिन के रूप में चलाएँ",
   "omni.runAsAdminTooltip": "हमेशा व्यवस्थापक के रूप में चलता है",
   "omni.running": "चल रहा है",
-  "omni.runningOpen": "{0} खुले"
+  "omni.runningOpen": "{0} खुले",
+  "peek.tabsCount": "{0} टैब्स",
+  "settings.windowTabs.title": "प्रीव्यू में खुले टैब्स दिखाएं",
+  "settings.windowTabs.desc": "हॉवर प्रीव्यू के अंदर ही टैब वाले ऐप्स के खुले टैब्स दिखाएं (ग्लोबल या प्रति ऐप)",
+  "peek.adminCloseBlocked": "एडमिनिस्ट्रेटर विंडो — सेटिंग्स में \"एडमिनिस्ट्रेटर मोड में शुरू करें\" चालू करें या सीधे बंद करें",
+  "settings.runAsAdmin.title": "एडमिनिस्ट्रेटर मोड में शुरू करें",
+  "settings.runAsAdmin.desc": "एडमिनिस्ट्रेटर विंडोज़ को प्रबंधित और बंद करने के लिए Bins को एडमिन अधिकारों के साथ चलाएं (UAC दिखेगा)",
+  "settings.runAsAdmin.restartTitle": "एडमिनिस्ट्रेटर के रूप में रीस्टार्ट करें?",
+  "settings.runAsAdmin.restartBody": "इसे तुरंत लागू करने के लिए Bins को एडमिनिस्ट्रेटर अधिकारों के साथ रीस्टार्ट करना होगा।",
+  "settings.runAsAdmin.restartNow": "एडमिन के रूप में रीस्टार्ट करें",
+  "peek.openSettings": "सेटिंग्स खोलें",
+  "peek.windowsCount": "{0} विंडोज़",
+  "settings.groupWindows.title": "प्रीव्यू में एक ही ऐप के विंडोज़ को ग्रुप करें",
+  "settings.groupWindows.desc": "एक ही ऐप के कई विंडोज़ (जैसे Terminal, Outlook, Edge) को एक पंक्ति में समूहित करें"
 }

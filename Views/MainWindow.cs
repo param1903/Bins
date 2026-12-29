@@ -187,6 +187,13 @@ namespace WinBins.Views
         private Border _hoverDelayCard;
         private Slider _hoverDelaySlider;
         private TextBlock _hoverDelayValueText;
+        private Border _windowTabsPeekCard;
+        private CheckBox _showWindowTabsInPeekToggle;
+        private Border _groupSameAppWindowsCard;
+        private CheckBox _groupSameAppWindowsToggle;
+        private WrapPanel _tabbedAppsWrapPanel;
+        private readonly Dictionary<string, Tuple<Border, TextBlock>> _tabbedAppChipMap =
+            new Dictionary<string, Tuple<Border, TextBlock>>(StringComparer.OrdinalIgnoreCase);
         private WrapPanel _profilesWrapPanel;
         private Border _hoverActionOffBtn;
         private TextBlock _hoverActionOffText;
@@ -202,6 +209,8 @@ namespace WinBins.Views
         private CheckBox _hideRunningAppsGlobalToggle;
         private CheckBox _minimizeToTrayToggle;
         private CheckBox _startupToggle;
+        private Border _runAsAdminCard;
+        private CheckBox _runAsAdminToggle;
         private CheckBox _showPinGuideToggle;
         private CheckBox _sendDiagnosticsToggle;
         private CheckBox _addToShelfToggle;
@@ -554,6 +563,32 @@ namespace WinBins.Views
             ShowAndActivateWindow();
         }
 
+        public void OpenSettingsToRunAsAdmin()
+        {
+            OpenSettingsPane();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (_runAsAdminCard == null)
+                    return;
+
+                _runAsAdminCard.BringIntoView();
+                _runAsAdminCard.BorderBrush = FluentTheme.AccentBrush;
+                _runAsAdminCard.BorderThickness = new Thickness(1.5);
+
+                var resetTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+                resetTimer.Tick += (_, __) =>
+                {
+                    resetTimer.Stop();
+                    if (_runAsAdminCard != null)
+                    {
+                        _runAsAdminCard.BorderBrush = FluentTheme.CardBorder;
+                        _runAsAdminCard.BorderThickness = new Thickness(1);
+                    }
+                };
+                resetTimer.Start();
+            }));
+        }
+
         public void CreateAndFocusNewBin()
         {
             _flyoutOptionsExpanded = false;
@@ -651,6 +686,11 @@ namespace WinBins.Views
                     RebuildProfilesPanel();
                     SyncHoverActionSegmentVisuals();
                     SyncPeekStyleSegmentVisuals();
+                    if (_showWindowTabsInPeekToggle != null)
+                        _showWindowTabsInPeekToggle.IsChecked = _configService.Current.ShowWindowTabsInPeek;
+                    if (_groupSameAppWindowsToggle != null)
+                        _groupSameAppWindowsToggle.IsChecked = _configService.Current.GroupSameAppWindowsInPeek;
+                    SyncTabbedAppChipVisuals();
                     if (_hoverDelaySlider != null)
                         _hoverDelaySlider.Value = Math.Max(100, Math.Min(800, _configService.Current.HoverOpenDelayMs));
                     if (_hoverDelayValueText != null)
@@ -690,6 +730,8 @@ namespace WinBins.Views
                     }
                     _minimizeToTrayToggle.IsChecked = _configService.Current.MinimizeToTrayOnClose;
                     _startupToggle.IsChecked = _configService.Current.LaunchAtStartup;
+                    if (_runAsAdminToggle != null)
+                        _runAsAdminToggle.IsChecked = _configService.Current.RunAsAdministrator;
                     if (_showPinGuideToggle != null)
                     {
                         _showPinGuideToggle.IsChecked = !_configService.Current.HidePinToTaskbarPrompt;
@@ -2836,6 +2878,103 @@ namespace WinBins.Views
                 peekStyleTrack);
             panel.Children.Add(_peekStyleCard);
 
+            // Show open tabs in Peek (global toggle + per-app pills)
+            _showWindowTabsInPeekToggle = FluentTheme.CreateToggleCheckBox(null, true);
+            _showWindowTabsInPeekToggle.Checked += GlobalSetting_Changed;
+            _showWindowTabsInPeekToggle.Unchecked += GlobalSetting_Changed;
+
+            _tabbedAppChipMap.Clear();
+            _tabbedAppsWrapPanel = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(32, 8, 0, 0)
+            };
+            foreach (SupportedTabbedApp app in WindowTabService.SupportedApps)
+            {
+                string capturedKey = app.Key;
+                var chipText = new TextBlock
+                {
+                    Text = app.DisplayName,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var chip = new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Cursor = Cursors.Hand,
+                    Child = chipText
+                };
+                chip.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    ToggleTabbedPeekApp(capturedKey);
+                };
+                _tabbedAppChipMap[capturedKey] = Tuple.Create(chip, chipText);
+                _tabbedAppsWrapPanel.Children.Add(chip);
+            }
+
+            var tabsCardInner = new StackPanel();
+            var tabsTopRow = new Grid();
+            tabsTopRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            tabsTopRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tabsTopRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var tabsIcon = FluentTheme.CreateFluentIcon("\uE737", 17, FluentTheme.TextSecondary);
+            tabsIcon.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 14, 0));
+            Grid.SetColumn(tabsIcon, 0);
+            tabsTopRow.Children.Add(tabsIcon);
+
+            var tabsTextStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            tabsTextStack.Children.Add(new TextBlock
+            {
+                Text = L.T("settings.windowTabs.title"),
+                FontSize = 13.5,
+                FontWeight = FontWeights.Medium,
+                Foreground = FluentTheme.TextPrimary
+            });
+            tabsTextStack.Children.Add(new TextBlock
+            {
+                Text = L.T("settings.windowTabs.desc"),
+                FontSize = 12,
+                Foreground = FluentTheme.TextMuted,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 16, 0)
+            });
+            Grid.SetColumn(tabsTextStack, 1);
+            tabsTopRow.Children.Add(tabsTextStack);
+
+            _showWindowTabsInPeekToggle.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(_showWindowTabsInPeekToggle, 2);
+            tabsTopRow.Children.Add(_showWindowTabsInPeekToggle);
+
+            tabsCardInner.Children.Add(tabsTopRow);
+            tabsCardInner.Children.Add(_tabbedAppsWrapPanel);
+
+            _windowTabsPeekCard = new Border
+            {
+                Background = FluentTheme.CardBg,
+                BorderBrush = FluentTheme.CardBorder,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(16, 13, 16, 10),
+                Margin = new Thickness(0, 0, 0, 8),
+                Child = tabsCardInner
+            };
+            panel.Children.Add(_windowTabsPeekCard);
+
+            _groupSameAppWindowsToggle = FluentTheme.CreateToggleCheckBox(null, true);
+            _groupSameAppWindowsToggle.Checked += GlobalSetting_Changed;
+            _groupSameAppWindowsToggle.Unchecked += GlobalSetting_Changed;
+            _groupSameAppWindowsCard = CreateSettingsCard(
+                "\uF168",
+                L.T("settings.groupWindows.title"),
+                L.T("settings.groupWindows.desc"),
+                _groupSameAppWindowsToggle);
+            panel.Children.Add(_groupSameAppWindowsCard);
+
             // Hover delay slider (100–800 ms)
             var hoverDelayControl = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _hoverDelaySlider = FluentTheme.CreateSlider(100, 800, 280, 20);
@@ -3063,6 +3202,16 @@ namespace WinBins.Views
                 L.T("settings.startup.title"),
                 L.T("settings.startup.desc"),
                 _startupToggle));
+
+            _runAsAdminToggle = FluentTheme.CreateToggleCheckBox(null, false);
+            _runAsAdminToggle.Checked += GlobalSetting_Changed;
+            _runAsAdminToggle.Unchecked += GlobalSetting_Changed;
+            _runAsAdminCard = CreateSettingsCard(
+                "\uE7EF",
+                L.T("settings.runAsAdmin.title"),
+                L.T("settings.runAsAdmin.desc"),
+                _runAsAdminToggle);
+            panel.Children.Add(_runAsAdminCard);
 
             _minimizeToTrayToggle = FluentTheme.CreateToggleCheckBox(null, true);
             _minimizeToTrayToggle.Checked += GlobalSetting_Changed;
@@ -3326,6 +3475,65 @@ namespace WinBins.Views
                 ApplySegmentVisual(_peekSplitBtn, _peekSplitText, style == BinPeekStyle.Split);
         }
 
+        private void ToggleTabbedPeekApp(string appKey)
+        {
+            if (_configService.Current == null || string.IsNullOrWhiteSpace(appKey))
+                return;
+
+            if (_configService.Current.DisabledTabPeekApps == null)
+                _configService.Current.DisabledTabPeekApps = new List<string>();
+
+            int existing = _configService.Current.DisabledTabPeekApps.FindIndex(k =>
+                string.Equals(k, appKey, StringComparison.OrdinalIgnoreCase));
+            if (existing >= 0)
+            {
+                _configService.Current.DisabledTabPeekApps.RemoveAt(existing);
+            }
+            else
+            {
+                _configService.Current.DisabledTabPeekApps.Add(appKey);
+            }
+
+            _configService.Save(notify: false);
+            SyncTabbedAppChipVisuals();
+        }
+
+        private void SyncTabbedAppChipVisuals()
+        {
+            if (_configService.Current == null)
+                return;
+
+            bool globalOn = _configService.Current.ShowWindowTabsInPeek;
+            if (_tabbedAppsWrapPanel != null)
+            {
+                _tabbedAppsWrapPanel.IsEnabled = globalOn;
+                _tabbedAppsWrapPanel.Opacity = globalOn ? 1.0 : 0.45;
+            }
+
+            foreach (var kv in _tabbedAppChipMap)
+            {
+                bool enabled = _configService.Current.DisabledTabPeekApps == null ||
+                               !_configService.Current.DisabledTabPeekApps.Any(k =>
+                                   string.Equals(k, kv.Key, StringComparison.OrdinalIgnoreCase));
+                Border chip = kv.Value.Item1;
+                TextBlock tb = kv.Value.Item2;
+                if (enabled)
+                {
+                    chip.Background = FluentTheme.GetTintedPillBgBrush(null, 42);
+                    chip.BorderBrush = FluentTheme.AccentBrush;
+                    tb.Foreground = FluentTheme.TextPrimary;
+                    tb.FontWeight = FontWeights.SemiBold;
+                }
+                else
+                {
+                    chip.Background = Brushes.Transparent;
+                    chip.BorderBrush = FluentTheme.SurfaceStroke;
+                    tb.Foreground = FluentTheme.TextMuted;
+                    tb.FontWeight = FontWeights.Normal;
+                }
+            }
+        }
+
         private void UpdateHoverDependentControlsEnabled(int hoverMode)
         {
             bool peekEnabled = hoverMode == 1;
@@ -3333,6 +3541,16 @@ namespace WinBins.Views
             {
                 _peekStyleCard.IsEnabled = peekEnabled;
                 _peekStyleCard.Opacity = peekEnabled ? 1.0 : 0.45;
+            }
+            if (_windowTabsPeekCard != null)
+            {
+                _windowTabsPeekCard.IsEnabled = peekEnabled;
+                _windowTabsPeekCard.Opacity = peekEnabled ? 1.0 : 0.45;
+            }
+            if (_groupSameAppWindowsCard != null)
+            {
+                _groupSameAppWindowsCard.IsEnabled = peekEnabled;
+                _groupSameAppWindowsCard.Opacity = peekEnabled ? 1.0 : 0.45;
             }
 
             bool anyHover = hoverMode != 0;
@@ -3642,9 +3860,21 @@ namespace WinBins.Views
             {
                 new ReleaseNotesEntry
                 {
+                    Version = "v1.9.7",
+                    Headline = "Non-English Alt+Tab Fix & Memory Optimization",
+                    IsLatest = true,
+                    Highlights = new[]
+                    {
+                        "Fixed apps inside a Bin flickering in and out of Alt+Tab on non-English Windows (e.g. German) and from elevated/fullscreen windows by detecting the Windows 11 switcher without English title matching and tracking OS switch events.",
+                        "Prevented ActivateTab from being called on the task switcher window itself, eliminating the ghost File Explorer taskbar button.",
+                        "Added periodic background memory trimming, LOH compaction, and bounded icon bitmap caching to keep background RAM usage low."
+                    }
+                },
+                new ReleaseNotesEntry
+                {
                     Version = "v1.9.6",
                     Headline = "Taskbar Hover Preview & Flyout Fix",
-                    IsLatest = true,
+                    IsLatest = false,
                     Highlights = new[]
                     {
                         "Fixed clicking Windows 11 taskbar hover thumbnail previews, Quick Settings, or Notification Center from falsely restoring hidden binned apps to the taskbar."
@@ -7388,12 +7618,32 @@ namespace WinBins.Views
             }
 
             _configService.Current.ClosePopupOnLaunch = _closeOnLaunchToggle.IsChecked == true;
+            if (_showWindowTabsInPeekToggle != null)
+            {
+                _configService.Current.ShowWindowTabsInPeek = _showWindowTabsInPeekToggle.IsChecked == true;
+                SyncTabbedAppChipVisuals();
+            }
+            if (_groupSameAppWindowsToggle != null)
+            {
+                _configService.Current.GroupSameAppWindowsInPeek = _groupSameAppWindowsToggle.IsChecked == true;
+            }
             if (_showFlyoutAnchorPillToggle != null)
             {
                 _configService.Current.ShowFlyoutAnchorPill = _showFlyoutAnchorPillToggle.IsChecked == true;
             }
             _configService.Current.MinimizeToTrayOnClose = _minimizeToTrayToggle.IsChecked == true;
             _configService.Current.LaunchAtStartup = _startupToggle.IsChecked == true;
+            bool promptAdminRestart = false;
+            if (_runAsAdminToggle != null)
+            {
+                bool wantAdmin = _runAsAdminToggle.IsChecked == true;
+                bool changedToOn = wantAdmin && !_configService.Current.RunAsAdministrator;
+                _configService.Current.RunAsAdministrator = wantAdmin;
+                if (changedToOn && !Win32Interop.IsCurrentProcessElevated())
+                {
+                    promptAdminRestart = true;
+                }
+            }
             if (_showPinGuideToggle != null)
             {
                 _configService.Current.HidePinToTaskbarPrompt = _showPinGuideToggle.IsChecked != true;
@@ -7498,6 +7748,21 @@ namespace WinBins.Views
             }
 
             _configService.Save(notify: false);
+
+            if (promptAdminRestart)
+            {
+                bool restartNow = ContentDialogWindow.ShowConfirm(
+                    this,
+                    L.T("settings.runAsAdmin.restartTitle"),
+                    L.T("settings.runAsAdmin.restartBody"),
+                    primaryText: L.T("settings.runAsAdmin.restartNow"),
+                    cancelText: L.T("update.later"));
+
+                if (restartNow && Win32Interop.TryRelaunchAsAdministrator("--restart-elevated"))
+                {
+                    _onRequestAppExit?.Invoke();
+                }
+            }
         }
 
         private void SaveAndSyncSelectedBin(bool bumpIcon)

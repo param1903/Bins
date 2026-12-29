@@ -444,5 +444,18 @@
   "omni.footerHint": "↑↓ Nawigacja   •   Enter Otwórz / Aktywuj   •   Shift+Enter Nowe okno   •   Ctrl+Shift+Enter Uruchom jako admin",
   "omni.runAsAdminTooltip": "Zawsze uruchamia się jako administrator",
   "omni.running": "Uruchomiono",
-  "omni.runningOpen": "{0} otwarte"
+  "omni.runningOpen": "{0} otwarte",
+  "peek.tabsCount": "{0} kart",
+  "settings.windowTabs.title": "Pokaż otwarte karty w podglądzie",
+  "settings.windowTabs.desc": "Rozwija otwarte karty aplikacji z kartami bezpośrednio w podglądzie (globalnie lub per aplikacja)",
+  "peek.adminCloseBlocked": "Okno administratora — włącz „Uruchom jako administrator” w Ustawieniach lub zamknij je bezpośrednio",
+  "settings.runAsAdmin.title": "Uruchom w trybie administratora",
+  "settings.runAsAdmin.desc": "Uruchamia Bins z podwyższonymi uprawnieniami, aby zamykać okna administratora (wyświetla UAC)",
+  "settings.runAsAdmin.restartTitle": "Uruchomić ponownie jako administrator?",
+  "settings.runAsAdmin.restartBody": "Bins musi uruchomić się ponownie z uprawnieniami administratora, aby zastosować zmianę teraz.",
+  "settings.runAsAdmin.restartNow": "Uruchom jako Admin",
+  "peek.openSettings": "Ustawienia",
+  "peek.windowsCount": "{0} okien",
+  "settings.groupWindows.title": "Grupuj okna tej samej aplikacji w podglądzie",
+  "settings.groupWindows.desc": "Łączy wiele okien tej samej aplikacji (np. Terminal, Outlook, Edge) w jeden wiersz"
 }

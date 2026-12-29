@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ Naviguer   •   Entrée Ouvrir / Focus   •   Maj+Entrée Nouvelle fenêtre   •   Ctrl+Maj+Entrée Exécuter en admin",
   "omni.runAsAdminTooltip": "Toujours exécuter en tant qu'administrateur",
   "omni.running": "En cours",
-  "omni.runningOpen": "{0} ouvertes"
+  "omni.runningOpen": "{0} ouvertes",
+  "peek.tabsCount": "{0} onglets",
+  "settings.windowTabs.title": "Afficher les onglets ouverts dans Aperçu",
+  "settings.windowTabs.desc": "Développe les onglets ouverts des apps à onglets dans l'aperçu au survol (global ou par app)",
+  "peek.adminCloseBlocked": "Fenêtre Administrateur — activez « Démarrer en mode Administrateur » dans Paramètres ou fermez-la directement",
+  "settings.runAsAdmin.title": "Démarrer en mode Administrateur",
+  "settings.runAsAdmin.desc": "Lance Bins avec des droits élevés pour gérer et fermer les fenêtres Administrateur (affiche UAC)",
+  "settings.runAsAdmin.restartTitle": "Redémarrer en tant qu'Administrateur ?",
+  "settings.runAsAdmin.restartBody": "Bins doit redémarrer avec les droits Administrateur pour appliquer ce réglage maintenant.",
+  "settings.runAsAdmin.restartNow": "Redémarrer en Admin",
+  "peek.openSettings": "Paramètres",
+  "peek.windowsCount": "{0} fenêtres",
+  "settings.groupWindows.title": "Regrouper les fenêtres d'une même app dans Aperçu",
+  "settings.groupWindows.desc": "Regroupe plusieurs fenêtres d'une même app (Terminal, Outlook, Edge) sur une seule ligne"
 }

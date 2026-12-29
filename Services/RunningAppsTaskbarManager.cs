@@ -99,6 +99,7 @@ namespace WinBins.Services
         private DispatcherTimer _pollTimer;
         private DispatcherTimer _switcherEndTimer;
         private bool _switcherRestoreActive;
+        private volatile bool _systemSwitchActive;
         private int _switcherLastActivityTick;
         private bool _lWinHeld;
         private bool _rWinHeld;
@@ -369,6 +370,36 @@ namespace WinBins.Services
             return altNow || winNow;
         }
 
+        private static bool IsWindowOwnedByExplorer(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero)
+                return false;
+
+            Win32Interop.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0)
+                return false;
+
+            IntPtr trayHwnd = Win32Interop.FindWindowExW(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null);
+            if (trayHwnd != IntPtr.Zero)
+            {
+                Win32Interop.GetWindowThreadProcessId(trayHwnd, out uint trayPid);
+                if (trayPid != 0)
+                    return pid == trayPid;
+            }
+
+            try
+            {
+                using (var proc = Process.GetProcessById((int)pid))
+                {
+                    return string.Equals(proc.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool IsTaskSwitcherWindow(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd) || !Win32Interop.IsWindowVisible(hwnd))
@@ -384,26 +415,21 @@ namespace WinBins.Services
                 return true;
             }
 
-            // Windows 11 XAML Alt+Tab ("Task Switching"), Win+Tab ("Task View"), and Snap Assist use
-            // XamlExplorerHostIslandWindow, but Windows 11 ALSO reuses that same class (often with a
-            // full-monitor transparent HWND!) for taskbar hover thumbnail previews, Quick Settings, and
-            // Notification Center. Require foreground + explicit switcher title so clicking a taskbar
-            // thumbnail preview never triggers RestoreHiddenWindowsForSwitcher().
+            // Windows 11 XAML Alt+Tab, Win+Tab, and Snap Assist use XamlExplorerHostIslandWindow
+            // hosted by explorer.exe. Titles are localized (e.g. "Task Switching" in EN,
+            // "Programmumschaltung" in DE), so detect without relying on English title strings.
+            // Taskbar hover thumbnail previews never become foreground and have no title, while
+            // Quick Settings / Notification Center run outside explorer.exe under different classes.
             if (string.Equals(cls, "XamlExplorerHostIslandWindow", StringComparison.OrdinalIgnoreCase))
             {
                 if (Win32Interop.GetForegroundWindow() != hwnd)
                     return false;
 
-                string title = Win32Interop.GetWindowTextSafe(hwnd);
-                if (string.IsNullOrWhiteSpace(title))
+                if (!IsWindowOwnedByExplorer(hwnd))
                     return false;
 
-                if (title.IndexOf("Task Switching", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    title.IndexOf("Task View", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    title.IndexOf("Snap Assist", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return true;
-                }
+                string title = Win32Interop.GetWindowTextSafe(hwnd);
+                return !string.IsNullOrWhiteSpace(title);
             }
 
             return false;
@@ -524,9 +550,14 @@ namespace WinBins.Services
             }
 
             // Re-assert the current foreground window as active tab #0 so the first Alt+Tab press highlights #1.
+            // Never call ActivateTab on the task switcher itself (e.g. when triggered via EVENT_SYSTEM_SWITCHSTART
+            // or EVENT_SYSTEM_FOREGROUND after XamlExplorerHostIslandWindow is already foreground), or explorer
+            // will create a ghost taskbar button for the switcher window.
             if (fgBefore != IntPtr.Zero &&
                 Win32Interop.IsWindow(fgBefore) &&
-                !IsTaskSwitcherWindow(fgBefore))
+                !IsTaskSwitcherWindow(fgBefore) &&
+                !string.Equals(Win32Interop.GetWindowClassNameSafe(fgBefore), "XamlExplorerHostIslandWindow", StringComparison.OrdinalIgnoreCase) &&
+                IsTaskbarEligibleAppWindow(fgBefore, _currentPid, out _, out _, excludePictureInPicture: true))
             {
                 try { _taskbarList.ActivateTab(fgBefore); } catch { }
             }
@@ -548,12 +579,13 @@ namespace WinBins.Services
                 return;
 
             IntPtr fg = Win32Interop.GetForegroundWindow();
-            if (IsAltOrWinKeyDown() || IsTaskSwitcherWindow(fg))
+            if (IsAltOrWinKeyDown() || _systemSwitchActive || IsTaskSwitcherWindow(fg))
             {
                 _switcherEndTimer.Start();
                 return;
             }
 
+            _systemSwitchActive = false;
             _switcherRestoreActive = false;
             SyncRunningWindows(forceReassert: true);
         }
@@ -572,6 +604,7 @@ namespace WinBins.Services
 
             if (eventType == Win32Interop.EVENT_SYSTEM_SWITCHSTART)
             {
+                _systemSwitchActive = true;
                 if (_hiddenHwnds.Count > 0)
                 {
                     RestoreHiddenWindowsForSwitcher();
@@ -581,6 +614,7 @@ namespace WinBins.Services
 
             if (eventType == Win32Interop.EVENT_SYSTEM_SWITCHEND)
             {
+                _systemSwitchActive = false;
                 if (_switcherRestoreActive)
                 {
                     ScheduleSwitcherEndCheck();
@@ -601,6 +635,7 @@ namespace WinBins.Services
 
                 if (_switcherRestoreActive)
                 {
+                    _systemSwitchActive = false;
                     ScheduleSwitcherEndCheck();
                     return;
                 }
@@ -719,6 +754,10 @@ namespace WinBins.Services
 
                 IntPtr currentFg = Win32Interop.GetForegroundWindow();
                 bool fgChanged = currentFg != _lastNotifiedFgHwnd;
+                if (fgChanged && currentFg != IntPtr.Zero)
+                {
+                    WindowTabService.WarmCacheForWindowIfNeeded(_configService.Current, currentFg);
+                }
 
                 if (!hasAnyActiveTargets && _hiddenHwnds.Count == 0)
                 {
@@ -739,6 +778,7 @@ namespace WinBins.Services
                         _switcherEndTimer.Stop();
                     }
                     else if (IsAltOrWinKeyDown() ||
+                             _systemSwitchActive ||
                              IsTaskSwitcherWindow(currentFg) ||
                              Math.Abs(Environment.TickCount - _switcherLastActivityTick) < 260)
                     {

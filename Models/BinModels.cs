@@ -287,6 +287,18 @@ namespace WinBins.Models
         [DataMember(Order = 47)]
         public bool ShowFlyoutAnchorPill { get; set; } = true;
 
+        [DataMember(Order = 48)]
+        public bool ShowWindowTabsInPeek { get; set; } = true;
+
+        [DataMember(Order = 49)]
+        public List<string> DisabledTabPeekApps { get; set; } = new List<string>();
+
+        [DataMember(Order = 50)]
+        public bool RunAsAdministrator { get; set; } = false;
+
+        [DataMember(Order = 51)]
+        public bool GroupSameAppWindowsInPeek { get; set; } = true;
+
         public AppConfig()
         {
             SetFieldDefaults();
@@ -340,6 +352,10 @@ namespace WinBins.Models
             ShowRunningPeekOnHover = true;
             PeekStyle = BinPeekStyle.Split;
             ShowFlyoutAnchorPill = true;
+            ShowWindowTabsInPeek = true;
+            DisabledTabPeekApps = new List<string>();
+            RunAsAdministrator = false;
+            GroupSameAppWindowsInPeek = true;
             ManagerWindowLeft = null;
             ManagerWindowTop = null;
             ManagerWindowWidth = null;
@@ -359,6 +375,11 @@ namespace WinBins.Models
             if (Profiles == null)
             {
                 Profiles = new List<BinProfile>();
+            }
+
+            if (DisabledTabPeekApps == null)
+            {
+                DisabledTabPeekApps = new List<string>();
             }
 
             if (HoverOpenDelayMs < 100) HoverOpenDelayMs = 100;

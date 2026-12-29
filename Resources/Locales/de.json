@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ Navigieren   •   Enter Öffnen / Fokus   •   Shift+Enter Neues Fenster   •   Ctrl+Shift+Enter Als Admin ausführen",
   "omni.runAsAdminTooltip": "Wird immer als Administrator ausgeführt",
   "omni.running": "Aktiv",
-  "omni.runningOpen": "{0} offen"
+  "omni.runningOpen": "{0} offen",
+  "peek.tabsCount": "{0} Tabs",
+  "settings.windowTabs.title": "Geöffnete Tabs in der Vorschau anzeigen",
+  "settings.windowTabs.desc": "Zeigt geöffnete Tabs für Apps mit Tabs direkt in der Hover-Vorschau an (global oder pro App)",
+  "peek.adminCloseBlocked": "Administrator-Fenster — aktiviere „Als Administrator starten“ in den Einstellungen oder schließe es direkt",
+  "settings.runAsAdmin.title": "Im Administrator-Modus starten",
+  "settings.runAsAdmin.desc": "Startet Bins mit erhöhten Rechten, um Administrator-Fenster zu steuern und zu schließen (zeigt UAC)",
+  "settings.runAsAdmin.restartTitle": "Als Administrator neu starten?",
+  "settings.runAsAdmin.restartBody": "Bins muss mit Administratorrechten neu gestartet werden, damit dies sofort wirksam wird.",
+  "settings.runAsAdmin.restartNow": "Als Admin neu starten",
+  "peek.openSettings": "Einstellungen",
+  "peek.windowsCount": "{0} Fenster",
+  "settings.groupWindows.title": "Fenster derselben App in der Vorschau gruppieren",
+  "settings.groupWindows.desc": "Fasst mehrere Fenster derselben App (z. B. Terminal, Outlook, Edge) in einer Zeile zusammen"
 }

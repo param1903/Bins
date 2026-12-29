@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ Navigate   •   Enter Open / Focus   •   Shift+Enter New Window   •   Ctrl+Shift+Enter Run as Admin",
   "omni.runAsAdminTooltip": "Always runs as administrator",
   "omni.running": "Running",
-  "omni.runningOpen": "{0} open"
+  "omni.runningOpen": "{0} open",
+  "peek.tabsCount": "{0} tabs",
+  "settings.windowTabs.title": "Show open tabs in Peek",
+  "settings.windowTabs.desc": "Expand open tabs for tabbed apps directly inside the hover Peek (toggle globally or per app)",
+  "peek.adminCloseBlocked": "Administrator window — enable \"Start in Administrator mode\" in Settings or close it directly",
+  "settings.runAsAdmin.title": "Start in Administrator mode",
+  "settings.runAsAdmin.desc": "Launch Bins elevated so it can manage and close Administrator windows (shows a UAC prompt)",
+  "settings.runAsAdmin.restartTitle": "Restart as Administrator?",
+  "settings.runAsAdmin.restartBody": "Bins needs to restart with Administrator privileges for this to take effect right now.",
+  "settings.runAsAdmin.restartNow": "Restart as Admin",
+  "peek.openSettings": "Open Settings",
+  "peek.windowsCount": "{0} windows",
+  "settings.groupWindows.title": "Group same-app windows in Peek",
+  "settings.groupWindows.desc": "Combine multiple windows of the same app (e.g. Terminal, Outlook, Edge) into one row with a drill-down pill"
 }

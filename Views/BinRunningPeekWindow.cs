@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -26,25 +27,41 @@ namespace WinBins.Views
         private readonly RunningAppsTaskbarManager _runningAppsManager;
         private readonly TaskbarBinHostManager _taskbarManager;
         private readonly Action<BinGroup, System.Drawing.Point> _onOpenBinRequested;
+        private readonly Action _onOpenAdminSettingsRequested;
 
         private readonly Border _outerBorder;
         private readonly Grid _animRoot;
         private readonly TranslateTransform _slideTransform;
         private readonly Border _accentDot;
+        private readonly Border _backBtn;
+        private readonly Image _headerAppIcon;
         private readonly TextBlock _headerTitle;
         private readonly Border _countBadge;
         private readonly TextBlock _countBadgeText;
         private readonly StackPanel _rowsPanel;
         private readonly ScrollViewer _rowsScroll;
+        private readonly Border _statusHintBanner;
+        private readonly TextBlock _statusHintText;
+        private DispatcherTimer _statusHintTimer;
 
         private readonly Action _themeChangedHandler;
         private readonly DispatcherTimer _dismissTimer;
         private readonly List<Tuple<IntPtr, FrameworkElement>> _pendingThumbHosts = new List<Tuple<IntPtr, FrameworkElement>>();
         private readonly List<Tuple<IntPtr, IntPtr, FrameworkElement>> _activeThumbnails = new List<Tuple<IntPtr, IntPtr, FrameworkElement>>();
         private BinGroup _currentBin;
+        private BinRunningAppSummary _activeGroupedApp;
+        private bool _isShowingTabsView;
         private System.Drawing.Point _lastAnchorPx;
         private IntPtr _priorForegroundHwnd;
         private int _outsideStartTick;
+        private CancellationTokenSource _tabLoadCts;
+
+        private void CancelPendingTabLoads()
+        {
+            try { _tabLoadCts?.Cancel(); } catch { }
+            try { _tabLoadCts?.Dispose(); } catch { }
+            _tabLoadCts = null;
+        }
 
         private BinPeekStyle GetEffectivePeekStyle()
         {
@@ -85,13 +102,15 @@ namespace WinBins.Views
             IconService iconService,
             RunningAppsTaskbarManager runningAppsManager,
             TaskbarBinHostManager taskbarManager,
-            Action<BinGroup, System.Drawing.Point> onOpenBinRequested = null)
+            Action<BinGroup, System.Drawing.Point> onOpenBinRequested = null,
+            Action onOpenAdminSettingsRequested = null)
         {
             _configService = configService;
             _iconService = iconService;
             _runningAppsManager = runningAppsManager;
             _taskbarManager = taskbarManager;
             _onOpenBinRequested = onOpenBinRequested;
+            _onOpenAdminSettingsRequested = onOpenAdminSettingsRequested;
 
             Title = "Bin Open Windows";
             WindowStyle = WindowStyle.None;
@@ -227,6 +246,41 @@ namespace WinBins.Views
                 Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center
             };
+
+            _backBtn = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(5),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(-2, 0, 5, 0),
+                Visibility = Visibility.Collapsed,
+                ToolTip = "Back to open windows",
+                Child = FluentTheme.CreateFluentIcon("\uE72B", 11, FluentTheme.TextPrimary)
+            };
+            _backBtn.MouseEnter += (_, __) => _backBtn.Background = FluentTheme.SubtleHoverBg;
+            _backBtn.MouseLeave += (_, __) => _backBtn.Background = Brushes.Transparent;
+            _backBtn.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            _backBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ReturnToWindowListView();
+            };
+            titleRow.Children.Add(_backBtn);
+
+            _headerAppIcon = new Image
+            {
+                Width = 14,
+                Height = 14,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0),
+                Visibility = Visibility.Collapsed
+            };
+            RenderOptions.SetBitmapScalingMode(_headerAppIcon, BitmapScalingMode.HighQuality);
+            titleRow.Children.Add(_headerAppIcon);
+
             _accentDot = new Border
             {
                 Width = 6,
@@ -263,6 +317,64 @@ namespace WinBins.Views
             _rowsScroll.ScrollChanged += (_, __) => UpdateDwmThumbnailRects();
             Closed += (_, __) => ClearActiveThumbnails();
             rootStack.Children.Add(_rowsScroll);
+
+            var hintGrid = new Grid();
+            hintGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hintGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _statusHintText = new TextBlock
+            {
+                FontSize = 11,
+                Foreground = FluentTheme.TextPrimary,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(_statusHintText, 0);
+            hintGrid.Children.Add(_statusHintText);
+
+            var openSettingsBtn = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(55, 255, 185, 0)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(145, 255, 185, 0)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 3.5, 8, 3.5),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = L.T("peek.openSettings"),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = FluentTheme.TextPrimary,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            openSettingsBtn.MouseEnter += (_, __) => openSettingsBtn.Background = new SolidColorBrush(Color.FromArgb(90, 255, 185, 0));
+            openSettingsBtn.MouseLeave += (_, __) => openSettingsBtn.Background = new SolidColorBrush(Color.FromArgb(55, 255, 185, 0));
+            openSettingsBtn.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            openSettingsBtn.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                HidePeek();
+                _onOpenAdminSettingsRequested?.Invoke();
+            };
+            Grid.SetColumn(openSettingsBtn, 1);
+            hintGrid.Children.Add(openSettingsBtn);
+
+            _statusHintBanner = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(34, 255, 185, 0)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(115, 255, 185, 0)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(2, 6, 2, 0),
+                Visibility = Visibility.Collapsed,
+                Child = hintGrid
+            };
+            rootStack.Children.Add(_statusHintBanner);
 
             _animRoot.Children.Add(rootStack);
             _outerBorder.Child = _animRoot;
@@ -350,6 +462,10 @@ namespace WinBins.Views
         {
             _dismissTimer.Stop();
             _outsideStartTick = 0;
+            try { _statusHintTimer?.Stop(); } catch { }
+            if (_statusHintBanner != null)
+                _statusHintBanner.Visibility = Visibility.Collapsed;
+            CancelPendingTabLoads();
             ClearActiveThumbnails();
             if (IsVisible)
             {
@@ -357,6 +473,8 @@ namespace WinBins.Views
             }
             _rowsPanel.Children.Clear();
             _currentBin = null;
+            _activeGroupedApp = null;
+            _isShowingTabsView = false;
         }
 
         private void ClearActiveThumbnails()
@@ -434,10 +552,15 @@ namespace WinBins.Views
                     Point topLeftDip = host.TransformToAncestor(this).Transform(new Point(0, 0));
                     Rect hostRectDip = new Rect(topLeftDip.X, topLeftDip.Y, host.ActualWidth, host.ActualHeight);
 
-                    // Hide thumbnail if scrolled completely outside the horizontal scroll viewport
-                    bool fullyVisible = visibleScrollBounds.Width <= 0 ||
-                                        (hostRectDip.Left >= visibleScrollBounds.Left - 4 &&
-                                         hostRectDip.Right <= visibleScrollBounds.Right + 4);
+                    // Hide thumbnail if scrolled outside either horizontal (Cards) or vertical (Split) scroll viewport
+                    // so DWM thumbnails never bleed over the header bar or bottom status hint banner.
+                    bool horizOk = visibleScrollBounds.Width <= 0 ||
+                                   (hostRectDip.Left >= visibleScrollBounds.Left - 2 &&
+                                    hostRectDip.Right <= visibleScrollBounds.Right + 2);
+                    bool vertOk = visibleScrollBounds.Height <= 0 ||
+                                  (hostRectDip.Top >= visibleScrollBounds.Top - 2 &&
+                                   hostRectDip.Bottom <= visibleScrollBounds.Bottom + 2);
+                    bool fullyVisible = horizOk && vertOk;
 
                     if (!fullyVisible)
                     {
@@ -495,6 +618,10 @@ namespace WinBins.Views
 
         private bool RebuildRows(List<BinRunningAppSummary> preloaded = null)
         {
+            CancelPendingTabLoads();
+            _tabLoadCts = new CancellationTokenSource();
+            _activeGroupedApp = null;
+            _isShowingTabsView = false;
             ClearActiveThumbnails();
             _rowsPanel.Children.Clear();
 
@@ -533,16 +660,36 @@ namespace WinBins.Views
             }
 
             Brush binAccent = FluentTheme.GetEffectiveAccentBrush(_currentBin.AccentColorHex);
+            _backBtn.Visibility = Visibility.Collapsed;
+            _headerAppIcon.Visibility = Visibility.Collapsed;
+            _headerAppIcon.Source = null;
+            _accentDot.Visibility = Visibility.Visible;
             _accentDot.Background = binAccent;
             _headerTitle.Text = $"Open in {_currentBin.Name}";
+            _headerTitle.Foreground = FluentTheme.TextMuted;
             _countBadge.Background = FluentTheme.GetTintedPillBgBrush(_currentBin.AccentColorHex, 42);
             _countBadge.BorderBrush = FluentTheme.GetTintedPillBgBrush(_currentBin.AccentColorHex, 95);
             _countBadge.BorderThickness = new Thickness(1);
             _countBadgeText.Text = totalWindows.ToString();
 
+            bool groupByApp = _configService.Current?.GroupSameAppWindowsInPeek ?? true;
             foreach (BinRunningAppSummary appGroup in running)
             {
                 ImageSource iconSrc = _iconService.GetItemImageSource(appGroup.Item);
+                if (groupByApp && appGroup.Windows != null && appGroup.Windows.Count >= 2 && style != BinPeekStyle.Cards)
+                {
+                    RunningWindowEntry primaryWin = PickPrimaryWindow(appGroup.Windows);
+                    if (style == BinPeekStyle.Split)
+                    {
+                        _rowsPanel.Children.Add(CreateCompactThumbnailRow(appGroup.Item, primaryWin, iconSrc, binAccent, groupedApp: appGroup));
+                    }
+                    else
+                    {
+                        _rowsPanel.Children.Add(CreateWindowRow(appGroup.Item, primaryWin, iconSrc, binAccent, groupedApp: appGroup));
+                    }
+                    continue;
+                }
+
                 foreach (RunningWindowEntry win in appGroup.Windows)
                 {
                     if (style == BinPeekStyle.Cards)
@@ -565,7 +712,22 @@ namespace WinBins.Views
             return true;
         }
 
-        private Border CreateCompactThumbnailRow(BinItem item, RunningWindowEntry win, ImageSource iconSrc, Brush binAccent)
+        private RunningWindowEntry PickPrimaryWindow(List<RunningWindowEntry> windows)
+        {
+            if (windows == null || windows.Count == 0)
+                return null;
+            RunningWindowEntry fg = windows.FirstOrDefault(w => (w.Hwnd == _priorForegroundHwnd || w.IsForeground) && !w.IsMinimized);
+            if (fg != null) return fg;
+            RunningWindowEntry visible = windows.FirstOrDefault(w => !w.IsMinimized);
+            return visible ?? windows[0];
+        }
+
+        private UIElement CreateCompactThumbnailRow(
+            BinItem item,
+            RunningWindowEntry win,
+            ImageSource iconSrc,
+            Brush binAccent,
+            BinRunningAppSummary groupedApp = null)
         {
             bool isFocused = (win.Hwnd == _priorForegroundHwnd || win.IsForeground) && !win.IsMinimized;
 
@@ -709,7 +871,14 @@ namespace WinBins.Views
             closeBtn.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                CloseWindowAndRefresh(win.Hwnd);
+                if (groupedApp != null && groupedApp.Windows != null && groupedApp.Windows.Count > 1)
+                {
+                    CloseWindowsGroupAndRefresh(groupedApp.Windows);
+                }
+                else
+                {
+                    CloseWindowAndRefresh(win.Hwnd);
+                }
             };
             Grid.SetColumn(closeBtn, 2);
             grid.Children.Add(closeBtn);
@@ -732,7 +901,537 @@ namespace WinBins.Views
                 _runningAppsManager?.SyncRunningWindows();
             };
 
+            if (groupedApp != null && groupedApp.Windows != null && groupedApp.Windows.Count >= 2)
+            {
+                AttachAppWindowsDrillDownPill(groupedApp, iconSrc, binAccent, infoStack);
+            }
+            else
+            {
+                AttachTabsDrillDownPillIfEnabled(item, win, iconSrc, binAccent, infoStack);
+            }
             return row;
+        }
+
+        private void AttachAppWindowsDrillDownPill(
+            BinRunningAppSummary appGroup,
+            ImageSource iconSrc,
+            Brush binAccent,
+            StackPanel pillHostStack)
+        {
+            if (appGroup == null || appGroup.Windows == null || appGroup.Windows.Count < 2 || pillHostStack == null)
+                return;
+
+            var pillRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            pillRow.Children.Add(new TextBlock
+            {
+                Text = L.T("peek.windowsCount", appGroup.Windows.Count),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = binAccent,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            pillRow.Children.Add(new TextBlock
+            {
+                Text = "\uE76C",
+                FontFamily = FluentTheme.IconFont,
+                FontSize = 8,
+                Foreground = binAccent,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0.5, 0, 0)
+            });
+
+            var winPill = new Border
+            {
+                Background = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 34),
+                BorderBrush = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 90),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(7, 1.5, 6, 1.5),
+                Margin = new Thickness(0, 4, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Cursor = Cursors.Hand,
+                Child = pillRow
+            };
+            winPill.MouseEnter += (_, __) => winPill.Background = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 58);
+            winPill.MouseLeave += (_, __) => winPill.Background = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 34);
+            winPill.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            winPill.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ShowAppWindowsDrillDownView(appGroup, iconSrc, binAccent);
+            };
+            pillHostStack.Children.Add(winPill);
+        }
+
+        private void ShowAppWindowsDrillDownView(BinRunningAppSummary appGroup, ImageSource iconSrc, Brush binAccent)
+        {
+            if (appGroup == null || appGroup.Windows == null || appGroup.Windows.Count == 0)
+                return;
+
+            CancelPendingTabLoads();
+            _tabLoadCts = new CancellationTokenSource();
+            ClearActiveThumbnails();
+            _rowsPanel.Children.Clear();
+            _activeGroupedApp = appGroup;
+            _isShowingTabsView = false;
+
+            BinPeekStyle style = GetEffectivePeekStyle();
+            _outerBorder.MaxWidth = style == BinPeekStyle.Split ? 360 : 310;
+            _rowsPanel.Orientation = Orientation.Vertical;
+            _rowsScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _rowsScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _rowsScroll.MaxHeight = 292;
+
+            _backBtn.Visibility = Visibility.Visible;
+            _accentDot.Visibility = Visibility.Collapsed;
+            if (iconSrc != null)
+            {
+                _headerAppIcon.Source = iconSrc;
+                _headerAppIcon.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _headerAppIcon.Visibility = Visibility.Collapsed;
+            }
+
+            _headerTitle.Text = !string.IsNullOrWhiteSpace(appGroup.Item?.Name) ? appGroup.Item.Name : "Windows";
+            _headerTitle.Foreground = FluentTheme.TextPrimary;
+            _countBadgeText.Text = appGroup.Windows.Count.ToString();
+
+            foreach (RunningWindowEntry win in appGroup.Windows)
+            {
+                if (style == BinPeekStyle.Split)
+                {
+                    _rowsPanel.Children.Add(CreateCompactThumbnailRow(appGroup.Item, win, iconSrc, binAccent, groupedApp: null));
+                }
+                else
+                {
+                    _rowsPanel.Children.Add(CreateWindowRow(appGroup.Item, win, iconSrc, binAccent, groupedApp: null));
+                }
+            }
+
+            _rowsPanel.InvalidateMeasure();
+            _rowsScroll.InvalidateMeasure();
+            _rowsScroll.ScrollToTop();
+            UpdateLayout();
+            PositionAboveAnchor(_lastAnchorPx);
+            if (style != BinPeekStyle.List)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(SyncDwmThumbnails));
+            }
+        }
+
+        private void CloseWindowsGroupAndRefresh(List<RunningWindowEntry> windows)
+        {
+            if (windows == null || windows.Count == 0)
+                return;
+
+            bool anyBlocked = false;
+            bool anyClosed = false;
+            foreach (RunningWindowEntry w in windows)
+            {
+                if (Win32Interop.CloseWindowGracefully(w.Hwnd))
+                    anyClosed = true;
+                else
+                    anyBlocked = true;
+            }
+
+            if (anyBlocked && !anyClosed)
+            {
+                ShowInlineStatusHint(L.T("peek.adminCloseBlocked"));
+                return;
+            }
+            if (anyBlocked)
+            {
+                ShowInlineStatusHint(L.T("peek.adminCloseBlocked"));
+            }
+
+            var refreshDelay = new DispatcherTimer(DispatcherPriority.Normal)
+            {
+                Interval = TimeSpan.FromMilliseconds(200)
+            };
+            refreshDelay.Tick += (_, __) =>
+            {
+                refreshDelay.Stop();
+                _runningAppsManager?.SyncRunningWindows();
+                if (!IsVisible || _currentBin == null)
+                    return;
+
+                if (!RebuildRows())
+                {
+                    HidePeek();
+                }
+                else
+                {
+                    UpdateLayout();
+                    PositionAboveAnchor(_lastAnchorPx);
+                    if (GetEffectivePeekStyle() != BinPeekStyle.List)
+                    {
+                        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(SyncDwmThumbnails));
+                    }
+                }
+            };
+            refreshDelay.Start();
+        }
+
+        private void ReturnToWindowListView()
+        {
+            if (!IsVisible || _currentBin == null)
+                return;
+
+            if (_isShowingTabsView && _activeGroupedApp != null)
+            {
+                BinRunningAppSummary parentGroup = _activeGroupedApp;
+                ImageSource iconSrc = _iconService.GetItemImageSource(parentGroup.Item);
+                Brush binAccent = FluentTheme.GetEffectiveAccentBrush(_currentBin.AccentColorHex);
+                ShowAppWindowsDrillDownView(parentGroup, iconSrc, binAccent);
+                return;
+            }
+
+            if (!RebuildRows())
+            {
+                HidePeek();
+                return;
+            }
+
+            UpdateLayout();
+            PositionAboveAnchor(_lastAnchorPx);
+            if (GetEffectivePeekStyle() != BinPeekStyle.List)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(SyncDwmThumbnails));
+            }
+        }
+
+        private void AttachTabsDrillDownPillIfEnabled(
+            BinItem item,
+            RunningWindowEntry win,
+            ImageSource iconSrc,
+            Brush binAccent,
+            StackPanel pillHostStack)
+        {
+            if (win == null || pillHostStack == null)
+                return;
+
+            if (!WindowTabService.IsTabPeekEnabledForWindow(_configService.Current, win.Hwnd, out string appKey))
+                return;
+
+            CancellationToken token = _tabLoadCts != null ? _tabLoadCts.Token : CancellationToken.None;
+
+            var pillRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var pillText = new TextBlock
+            {
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = binAccent,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var chevronText = new TextBlock
+            {
+                Text = "\uE76C", // Right chevron ›
+                FontFamily = FluentTheme.IconFont,
+                FontSize = 8,
+                Foreground = binAccent,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0.5, 0, 0)
+            };
+            pillRow.Children.Add(pillText);
+            pillRow.Children.Add(chevronText);
+
+            var tabsPill = new Border
+            {
+                Background = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 34),
+                BorderBrush = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 90),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(7, 1.5, 6, 1.5),
+                Margin = new Thickness(0, 4, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Cursor = Cursors.Hand,
+                Visibility = Visibility.Collapsed,
+                Child = pillRow
+            };
+            tabsPill.MouseEnter += (_, __) => tabsPill.Background = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 58);
+            tabsPill.MouseLeave += (_, __) => tabsPill.Background = FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 34);
+            tabsPill.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            pillHostStack.Children.Add(tabsPill);
+
+            List<WindowTabEntry> loadedTabs = null;
+
+            tabsPill.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (loadedTabs != null && loadedTabs.Count > 0)
+                {
+                    ShowTabsDrillDownView(item, win, iconSrc, loadedTabs, appKey, binAccent);
+                }
+            };
+
+            // Kick off background UIA tab discovery
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                List<WindowTabEntry> tabs = await WindowTabService.GetWindowTabsAsync(win.Hwnd, appKey, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || tabs == null || tabs.Count < 2)
+                    return;
+
+                _ = Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (token.IsCancellationRequested || !IsVisible)
+                        return;
+
+                    loadedTabs = tabs;
+                    pillText.Text = L.T("peek.tabsCount", tabs.Count);
+                    tabsPill.Visibility = Visibility.Visible;
+                    UpdateLayout();
+                    PositionAboveAnchor(_lastAnchorPx);
+                    UpdateDwmThumbnailRects();
+                }));
+            }, token);
+        }
+
+        private void ShowTabsDrillDownView(
+            BinItem item,
+            RunningWindowEntry win,
+            ImageSource iconSrc,
+            List<WindowTabEntry> tabs,
+            string appKey,
+            Brush binAccent)
+        {
+            CancelPendingTabLoads();
+            _tabLoadCts = new CancellationTokenSource();
+            CancellationToken token = _tabLoadCts.Token;
+            _isShowingTabsView = true;
+
+            ClearActiveThumbnails();
+            _rowsPanel.Children.Clear();
+
+            _outerBorder.MaxWidth = 360;
+            _rowsPanel.Orientation = Orientation.Vertical;
+            _rowsScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _rowsScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _rowsScroll.MaxHeight = 290;
+
+            _backBtn.Visibility = Visibility.Visible;
+            _accentDot.Visibility = Visibility.Collapsed;
+            if (iconSrc != null)
+            {
+                _headerAppIcon.Source = iconSrc;
+                _headerAppIcon.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _headerAppIcon.Visibility = Visibility.Collapsed;
+            }
+
+            _headerTitle.Text = !string.IsNullOrWhiteSpace(item?.Name) ? item.Name : "Tabs";
+            _headerTitle.Foreground = FluentTheme.TextPrimary;
+            _countBadgeText.Text = tabs.Count.ToString();
+
+            var mutableTabs = new List<WindowTabEntry>(tabs);
+
+            foreach (WindowTabEntry tab in mutableTabs)
+            {
+                WindowTabEntry capturedTab = tab;
+                bool isActive = capturedTab.IsSelected;
+
+                Brush idleBg = isActive
+                    ? FluentTheme.GetTintedPillBgBrush(_currentBin?.AccentColorHex, 30)
+                    : Brushes.Transparent;
+
+                var tGrid = new Grid();
+                tGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                tGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                tGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var leadingStack = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                // Always reserve the 3px active-bar slot so all tab icons stay vertically aligned
+                leadingStack.Children.Add(new Border
+                {
+                    Width = 3,
+                    Height = 14,
+                    CornerRadius = new CornerRadius(1.5),
+                    Background = binAccent,
+                    Opacity = isActive ? 1.0 : 0.0,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 7, 0)
+                });
+
+                if (capturedTab.Icon != null)
+                {
+                    var favBrush = new ImageBrush(capturedTab.Icon)
+                    {
+                        Stretch = Stretch.UniformToFill
+                    };
+                    RenderOptions.SetBitmapScalingMode(favBrush, BitmapScalingMode.HighQuality);
+                    leadingStack.Children.Add(new Border
+                    {
+                        Width = 16,
+                        Height = 16,
+                        CornerRadius = new CornerRadius(3),
+                        Background = favBrush,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 8, 0)
+                    });
+                }
+                else if (capturedTab.IsPinned)
+                {
+                    var pinGlyph = FluentTheme.CreateFluentIcon("\uE718", 11, FluentTheme.TextMuted);
+                    pinGlyph.SetValue(FrameworkElement.WidthProperty, 16.0);
+                    pinGlyph.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0));
+                    pinGlyph.Opacity = 0.75;
+                    leadingStack.Children.Add(pinGlyph);
+                }
+                else
+                {
+                    var dotHolder = new Border
+                    {
+                        Width = 16,
+                        Height = 16,
+                        Margin = new Thickness(0, 0, 8, 0),
+                        Child = new Border
+                        {
+                            Width = 5,
+                            Height = 5,
+                            CornerRadius = new CornerRadius(2.5),
+                            Background = FluentTheme.TextMuted,
+                            Opacity = 0.45,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    };
+                    leadingStack.Children.Add(dotHolder);
+                }
+
+                Grid.SetColumn(leadingStack, 0);
+                tGrid.Children.Add(leadingStack);
+
+                var titleTb = new TextBlock
+                {
+                    Text = capturedTab.Title,
+                    FontSize = 12,
+                    FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = isActive ? FluentTheme.TextPrimary : FluentTheme.TextSecondary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                Grid.SetColumn(titleTb, 1);
+                tGrid.Children.Add(titleTb);
+
+                Border closeTabBtn = null;
+                if (capturedTab.CloseButtonElement != null && !capturedTab.IsPinned)
+                {
+                    closeTabBtn = new Border
+                    {
+                        Width = 20,
+                        Height = 20,
+                        CornerRadius = new CornerRadius(5),
+                        Background = Brushes.Transparent,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(6, 0, 0, 0),
+                        Cursor = Cursors.Hand,
+                        Opacity = 0.55,
+                        ToolTip = "Close tab",
+                        Child = FluentTheme.CreateFluentIcon("\uE8BB", 9, FluentTheme.TextMuted)
+                    };
+                    closeTabBtn.MouseEnter += (_, __) =>
+                    {
+                        closeTabBtn.Opacity = 1.0;
+                        closeTabBtn.Background = new SolidColorBrush(Color.FromArgb(45, 255, 92, 108));
+                        if (closeTabBtn.Child is TextBlock tb) tb.Foreground = FluentTheme.DangerBrush;
+                    };
+                    closeTabBtn.MouseLeave += (_, __) =>
+                    {
+                        closeTabBtn.Opacity = 0.55;
+                        closeTabBtn.Background = Brushes.Transparent;
+                        if (closeTabBtn.Child is TextBlock tb) tb.Foreground = FluentTheme.TextMuted;
+                    };
+                    closeTabBtn.MouseLeftButtonDown += (_, e) => e.Handled = true;
+                    Grid.SetColumn(closeTabBtn, 2);
+                    tGrid.Children.Add(closeTabBtn);
+                }
+
+                var tRow = new Border
+                {
+                    Width = 336,
+                    Background = idleBg,
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 7, 6, 7),
+                    Margin = new Thickness(0, 1, 0, 1),
+                    Cursor = Cursors.Hand,
+                    ToolTip = capturedTab.Title,
+                    Child = tGrid
+                };
+
+                if (closeTabBtn != null)
+                {
+                    closeTabBtn.MouseLeftButtonUp += (_, e) =>
+                    {
+                        e.Handled = true;
+                        WindowTabService.CloseTabAsync(capturedTab, () =>
+                        {
+                            Dispatcher.BeginInvoke(new Action(async () =>
+                            {
+                                if (!IsVisible || token.IsCancellationRequested)
+                                    return;
+                                await System.Threading.Tasks.Task.Delay(160);
+                                if (!IsVisible || token.IsCancellationRequested)
+                                    return;
+                                List<WindowTabEntry> fresh = await WindowTabService.GetWindowTabsAsync(win.Hwnd, appKey, token);
+                                if (!IsVisible || token.IsCancellationRequested)
+                                    return;
+                                if (fresh.Count < 2)
+                                {
+                                    ReturnToWindowListView();
+                                }
+                            }));
+                        });
+
+                        mutableTabs.Remove(capturedTab);
+                        _rowsPanel.Children.Remove(tRow);
+                        if (mutableTabs.Count < 2)
+                        {
+                            ReturnToWindowListView();
+                        }
+                        else
+                        {
+                            _countBadgeText.Text = mutableTabs.Count.ToString();
+                            UpdateLayout();
+                            PositionAboveAnchor(_lastAnchorPx);
+                        }
+                    };
+                }
+
+                tRow.MouseEnter += (_, __) =>
+                {
+                    tRow.Background = FluentTheme.SubtleHoverBg;
+                    if (closeTabBtn != null) closeTabBtn.Opacity = 0.95;
+                };
+                tRow.MouseLeave += (_, __) =>
+                {
+                    tRow.Background = idleBg;
+                    if (closeTabBtn != null) closeTabBtn.Opacity = 0.55;
+                };
+                tRow.MouseLeftButtonDown += (_, e) => e.Handled = true;
+                tRow.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    HidePeek();
+                    WindowTabService.ActivateTabAsync(capturedTab);
+                    _runningAppsManager?.SyncRunningWindows();
+                };
+
+                _rowsPanel.Children.Add(tRow);
+            }
+
+            _rowsPanel.InvalidateMeasure();
+            _rowsScroll.InvalidateMeasure();
+            _rowsScroll.ScrollToTop();
+            UpdateLayout();
+            PositionAboveAnchor(_lastAnchorPx);
         }
 
         private Border CreateThumbnailCard(BinItem item, RunningWindowEntry win, ImageSource iconSrc, Brush binAccent)
@@ -887,7 +1586,12 @@ namespace WinBins.Views
             return card;
         }
 
-        private Border CreateWindowRow(BinItem item, RunningWindowEntry win, ImageSource iconSrc, Brush binAccent)
+        private UIElement CreateWindowRow(
+            BinItem item,
+            RunningWindowEntry win,
+            ImageSource iconSrc,
+            Brush binAccent,
+            BinRunningAppSummary groupedApp = null)
         {
             bool isFocused = (win.Hwnd == _priorForegroundHwnd || win.IsForeground) && !win.IsMinimized;
 
@@ -1066,12 +1770,61 @@ namespace WinBins.Views
                 }
             };
 
+            if (groupedApp != null && groupedApp.Windows != null && groupedApp.Windows.Count >= 2)
+            {
+                AttachAppWindowsDrillDownPill(groupedApp, iconSrc, binAccent, textStack);
+            }
+            else
+            {
+                AttachTabsDrillDownPillIfEnabled(item, win, iconSrc, binAccent, textStack);
+            }
             return row;
+        }
+
+        private void ShowInlineStatusHint(string message)
+        {
+            if (_statusHintBanner == null || _statusHintText == null || string.IsNullOrWhiteSpace(message))
+                return;
+
+            _statusHintText.Text = message;
+            _statusHintBanner.Visibility = Visibility.Visible;
+            UpdateLayout();
+            PositionAboveAnchor(_lastAnchorPx);
+            UpdateDwmThumbnailRects();
+
+            if (_statusHintTimer == null)
+            {
+                _statusHintTimer = new DispatcherTimer(DispatcherPriority.Normal)
+                {
+                    Interval = TimeSpan.FromMilliseconds(5500)
+                };
+                _statusHintTimer.Tick += (_, __) =>
+                {
+                    _statusHintTimer.Stop();
+                    if (_statusHintBanner != null)
+                    {
+                        _statusHintBanner.Visibility = Visibility.Collapsed;
+                        if (IsVisible)
+                        {
+                            UpdateLayout();
+                            PositionAboveAnchor(_lastAnchorPx);
+                            UpdateDwmThumbnailRects();
+                        }
+                    }
+                };
+            }
+            _statusHintTimer.Stop();
+            _statusHintTimer.Start();
         }
 
         private void CloseWindowAndRefresh(IntPtr targetHwnd)
         {
-            Win32Interop.CloseWindowGracefully(targetHwnd);
+            if (!Win32Interop.CloseWindowGracefully(targetHwnd))
+            {
+                ShowInlineStatusHint(L.T("peek.adminCloseBlocked"));
+                return;
+            }
+
             var refreshDelay = new DispatcherTimer(DispatcherPriority.Normal)
             {
                 Interval = TimeSpan.FromMilliseconds(180)
@@ -1112,15 +1865,39 @@ namespace WinBins.Views
                 return;
 
             bool insideSafeZone = false;
+            bool insideExactPeek = false;
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd != IntPtr.Zero && Win32Interop.GetWindowRect(hwnd, out Win32Interop.RECT peekRect))
             {
+                if (pt.X >= peekRect.Left && pt.X <= peekRect.Right &&
+                    pt.Y >= peekRect.Top && pt.Y <= peekRect.Bottom)
+                {
+                    insideExactPeek = true;
+                }
+
                 const int pad = 16;
                 if (pt.X >= peekRect.Left - pad && pt.X <= peekRect.Right + pad &&
                     pt.Y >= peekRect.Top - pad && pt.Y <= peekRect.Bottom + 24)
                 {
                     insideSafeZone = true;
                 }
+            }
+
+            // While drilled into a specific app's Windows or Tabs list, do NOT auto-close on mouse-out;
+            // dismiss only on clicking outside the peek or pressing Escape.
+            bool inDrillDown = _isShowingTabsView || _activeGroupedApp != null;
+            if (inDrillDown)
+            {
+                _outsideStartTick = 0;
+                bool escDown = (Win32Interop.GetAsyncKeyState(0x1B /* VK_ESCAPE */) & 0x8000) != 0;
+                bool clickOutside = !insideExactPeek &&
+                                    (((Win32Interop.GetAsyncKeyState(Win32Interop.VK_LBUTTON) & 0x8000) != 0) ||
+                                     ((Win32Interop.GetAsyncKeyState(0x02 /* VK_RBUTTON */) & 0x8000) != 0));
+                if (escDown || clickOutside)
+                {
+                    HidePeek();
+                }
+                return;
             }
 
             bool insideButton = false;

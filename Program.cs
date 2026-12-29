@@ -30,11 +30,25 @@ namespace WinBins
 
             Win32Interop.ClearAppStartingCursor();
             Win32Interop.GetCursorPos(out Win32Interop.POINT launchCursor);
+            bool waitForPreviousExit = args != null && args.Any(a => string.Equals(a, "--restart-elevated", StringComparison.OrdinalIgnoreCase));
+            bool skipAutoElevate = args != null && args.Any(a => string.Equals(a, "--no-elevate", StringComparison.OrdinalIgnoreCase));
             string commandPayload = ParseArgsToPayload(args, launchCursor, out bool startInBackground, out bool requestQuit);
 
-            bool createdNew;
-            using (var mutex = new Mutex(true, MutexName, out createdNew))
+            Mutex mutex = null;
+            bool createdNew = false;
+            try
             {
+                int attempts = waitForPreviousExit ? 25 : 1;
+                for (int i = 0; i < attempts; i++)
+                {
+                    mutex = new Mutex(true, MutexName, out createdNew);
+                    if (createdNew || i == attempts - 1)
+                        break;
+                    mutex.Dispose();
+                    mutex = null;
+                    Thread.Sleep(150);
+                }
+
                 if (!createdNew)
                 {
                     if (requestQuit)
@@ -54,10 +68,49 @@ namespace WinBins
                     return;
                 }
 
+                // If "Start in Administrator mode" is enabled and we are not yet elevated, relaunch elevated via UAC
+                if (!skipAutoElevate && !Win32Interop.IsCurrentProcessElevated())
+                {
+                    try
+                    {
+                        var preflightConfig = new ConfigService();
+                        preflightConfig.Load();
+                        if (preflightConfig.Current?.RunAsAdministrator == true)
+                        {
+                            // Release mutex before spawning elevated copy so it acquires immediately
+                            try { mutex.ReleaseMutex(); } catch { }
+                            mutex.Dispose();
+                            mutex = null;
+
+                            string forwardedArgs = startInBackground ? "--background --no-elevate" : "--no-elevate";
+                            if (Win32Interop.TryRelaunchAsAdministrator(forwardedArgs))
+                            {
+                                return;
+                            }
+
+                            // User declined UAC — re-acquire mutex and continue normally as standard user
+                            mutex = new Mutex(true, MutexName, out createdNew);
+                            if (!createdNew)
+                                return;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+
                 Win32Interop.SetCurrentProcessExplicitAppUserModelID("WinBins.Manager.App");
 
                 var app = new BinsApplication(commandPayload, startInBackground);
                 app.Run();
+            }
+            finally
+            {
+                if (mutex != null)
+                {
+                    try { if (createdNew) mutex.ReleaseMutex(); } catch { }
+                    try { mutex.Dispose(); } catch { }
+                }
             }
         }
 
@@ -199,6 +252,7 @@ namespace WinBins
         private TrayMenuWindow _trayMenuWindow;
         private Icon _trayDrawingIcon;
         private System.Windows.Threading.DispatcherTimer _memoryTrimTimer;
+        private System.Windows.Threading.DispatcherTimer _periodicTrimTimer;
         private bool _isShuttingDown;
         private CancellationTokenSource _ipcCts;
 
@@ -449,6 +503,28 @@ namespace WinBins
             }
 
             ScheduleMemoryTrim(6000);
+
+            _periodicTrimTimer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                Dispatcher)
+            {
+                Interval = TimeSpan.FromMinutes(3)
+            };
+            _periodicTrimTimer.Tick += (_, __) =>
+            {
+                if (_isShuttingDown)
+                    return;
+
+                bool uiBusy = (_mainWindow != null && _mainWindow.IsVisible) ||
+                              (_popupWindow != null && _popupWindow.IsVisible) ||
+                              (_shelfWindow != null && _shelfWindow.IsVisible) ||
+                              (_omniSearchWindow != null && _omniSearchWindow.IsVisible);
+                if (!uiBusy)
+                {
+                    ScheduleMemoryTrim(500);
+                }
+            };
+            _periodicTrimTimer.Start();
         }
 
         private BinRunningPeekWindow EnsurePeekWindow()
@@ -463,7 +539,8 @@ namespace WinBins
                     (bin, anchorPt) =>
                     {
                         _popupWindow?.ToggleAtScreenPoint(bin, anchorPt);
-                    });
+                    },
+                    onOpenAdminSettingsRequested: () => EnsureMainWindow().OpenSettingsToRunAsAdmin());
             }
             return _peekWindow;
         }
@@ -587,7 +664,12 @@ namespace WinBins
                     try
                     {
                         _iconService?.TrimGdiBitmapCache();
-                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                        _iconService?.TrimWpfImageCache(96);
+                        System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+                            System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                        GC.WaitForPendingFinalizers();
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
                         Win32Interop.TrimProcessWorkingSet();
                     }
                     catch
@@ -760,6 +842,44 @@ namespace WinBins
             }
         }
 
+        private static NamedPipeServerStream CreateIpcPipeServer()
+        {
+            try
+            {
+                // Allow the current user's non-elevated taskbar shortcuts (explorer.exe -> Bins.exe --bin ...)
+                // to connect cleanly even when Bins is running in Administrator mode.
+                var pipeSecurity = new PipeSecurity();
+                using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
+                {
+                    if (identity?.User != null)
+                    {
+                        pipeSecurity.AddAccessRule(new PipeAccessRule(
+                            identity.User,
+                            PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance,
+                            System.Security.AccessControl.AccessControlType.Allow));
+                    }
+                }
+                pipeSecurity.AddAccessRule(new PipeAccessRule(
+                    new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null),
+                    PipeAccessRights.FullControl,
+                    System.Security.AccessControl.AccessControlType.Allow));
+
+                return new NamedPipeServerStream(
+                    PipeName,
+                    PipeDirection.In,
+                    4,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous,
+                    4096,
+                    4096,
+                    pipeSecurity);
+            }
+            catch
+            {
+                return new NamedPipeServerStream(PipeName, PipeDirection.In, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            }
+        }
+
         private void StartIpcServer()
         {
             _ipcCts = new CancellationTokenSource();
@@ -771,7 +891,7 @@ namespace WinBins
                 {
                     try
                     {
-                        using (var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
+                        using (var server = CreateIpcPipeServer())
                         {
                             await server.WaitForConnectionAsync(token).ConfigureAwait(false);
                             using (var reader = new StreamReader(server))
@@ -989,6 +1109,7 @@ namespace WinBins
             _isShuttingDown = true;
 
             try { _memoryTrimTimer?.Stop(); } catch { }
+            try { _periodicTrimTimer?.Stop(); } catch { }
             try { _ipcCts?.Cancel(); } catch { }
 
             if (_trayMenuWindow != null)

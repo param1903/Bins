@@ -448,5 +448,18 @@
   "omni.footerHint": "↑↓ 导航   •   Enter 打开 / 聚焦   •   Shift+Enter 新窗口   •   Ctrl+Shift+Enter 以管理员身份运行",
   "omni.runAsAdminTooltip": "始终以管理员身份运行",
   "omni.running": "运行中",
-  "omni.runningOpen": "已打开 {0} 个"
+  "omni.runningOpen": "已打开 {0} 个",
+  "peek.tabsCount": "{0} 个标签页",
+  "settings.windowTabs.title": "在预览中显示打开的标签页",
+  "settings.windowTabs.desc": "在悬停预览中直接展开多标签应用已打开的标签页（可全局或按应用开关）",
+  "peek.adminCloseBlocked": "管理员窗口 — 请在设置中启用“以管理员模式启动”或直接关闭它",
+  "settings.runAsAdmin.title": "以管理员模式启动",
+  "settings.runAsAdmin.desc": "以提升的权限启动 Bins，以便管理和关闭管理员窗口（会显示 UAC 提示）",
+  "settings.runAsAdmin.restartTitle": "以管理员身份重启？",
+  "settings.runAsAdmin.restartBody": "Bins 需要以管理员权限重启才能立即生效。",
+  "settings.runAsAdmin.restartNow": "以管理员重启",
+  "peek.openSettings": "打开设置",
+  "peek.windowsCount": "{0} 个窗口",
+  "settings.groupWindows.title": "在预览中合并同一应用的窗口",
+  "settings.groupWindows.desc": "将同一应用的多个窗口（如 Terminal、Outlook、Edge）合并为一行并支持展开查看"
 }

@@ -340,6 +340,29 @@ namespace WinBins.Services
             }
         }
 
+        /// <summary>
+        /// Caps the frozen WPF BitmapSource cache so transient icons from Start Menu picker,
+        /// Omni-Search, or large live folders do not accumulate unboundedly in memory.
+        /// </summary>
+        public void TrimWpfImageCache(int maxEntries = 96)
+        {
+            if (_wpfImageCache.Count <= maxEntries)
+                return;
+
+            // Keep the cache compact by evicting excess entries; configured Bin icons
+            // are cheaply re-decoded on demand when a flyout opens.
+            int toRemove = _wpfImageCache.Count - maxEntries;
+            foreach (string key in _wpfImageCache.Keys)
+            {
+                if (toRemove <= 0)
+                    break;
+                if (_wpfImageCache.TryRemove(key, out _))
+                {
+                    toRemove--;
+                }
+            }
+        }
+
         public static System.Drawing.Color? TryParseDrawingColor(string hex)
         {
             if (string.IsNullOrWhiteSpace(hex))
